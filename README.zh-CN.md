@@ -6,18 +6,22 @@
 
 ### 快速上手
 
-作为 Agent Skill 使用时，将完整的 [sessionize-slides-merge 目录](skills/sessionize-slides-merge/) 复制到 agent 的 skills 目录。也可以直接运行 CLI。以下命令需要 Python 3.11+ 和 uv，在仓库根目录执行。首次运行时 uv 会安装依赖。示例自带日程和讲稿，安装依赖后可离线运行。
+将完整的 [skill 目录](skills/sessionize-slides-merge/) 复制到 agent 的 skills 目录，然后告诉 agent 要处理哪个活动目录。首次使用时提供该活动的 Sessionize Sessions API 地址，agent 会用 `configure` 保存它，后续可复用。
 
-```sh
-script="$PWD/skills/sessionize-slides-merge/scripts/sessionize_slides.py"
-event=$(mktemp -d)
-cp -R examples/two-forum-event/. "$event/"
-uv run "$script" --workspace "$event" download
-uv run "$script" --workspace "$event" merge
-ls -R "$event/merged"
-```
+完整流程依次执行以下三步。你可以指定只做其中一步，也可以指定从哪一步开始、做到哪一步为止。
 
-这会生成四份 PPTX。打开 5 月 20 日两份下午稿即可看到论坛覆盖规则的效果：Forum A 使用自己的首页并跳过两场茶歇；Forum B 使用公共首页，14:00 和 15:00 的茶歇各占一节。[示例目录树](#示例目录)
+| 步骤 | 作用 | 直接从这里开始的条件 |
+|---|---|---|
+| 1. 同步日程（`fetch`） | 从 Sessionize 更新活动目录中的 `sessions.json` | 已提供或保存活动 API 地址 |
+| 2. 收集讲稿（`download`） | 下载远程讲稿，检查本地文件，为未交稿议题生成占位 | 已有本次要使用的 `sessions.json` |
+| 3. 合并放映稿（`merge`） | 按日期、论坛和上下午场生成并验收 PPTX | 已有日程。本地讲稿可读取，远程讲稿已下载且有匹配的缓存记录 |
+
+**可以直接对 agent 说：**
+
+- “只同步最新日程，写好 `sessions.json` 就停。” → 只执行 `fetch`。
+- “按现有日程收集讲稿，列出还没交稿的议题就停。” → 只执行 `download`。
+- “沿用这份日程，从下载讲稿开始，一直做到生成放映稿。” → 依次执行 `download`、`merge`。
+- “讲稿都在本地，我只换了公共首页，请重新合并。” → 只执行 `merge`，检查每个场次并重建受影响的放映稿。
 
 ### 为自己的活动准备日程和讲稿
 
@@ -109,6 +113,21 @@ uv run "$script" --workspace "$event" merge
 ```
 
 已有本地日程时，从 `download` 或 `merge` 开始。两者都支持重复指定 `--skip-room "Forum A"`。用 `merge --split-at 13:00` 调整默认上午下午分界，用 `merge --all` 强制验收。
+
+### 运行双论坛示例
+
+在仓库根目录运行，需要 Python 3.11+ 和 uv。首次运行会安装依赖，之后可离线使用示例自带的日程和讲稿。
+
+```sh
+script="$PWD/skills/sessionize-slides-merge/scripts/sessionize_slides.py"
+event=$(mktemp -d)
+cp -R examples/two-forum-event/. "$event/"
+uv run "$script" --workspace "$event" download
+uv run "$script" --workspace "$event" merge
+ls -R "$event/merged"
+```
+
+这会生成四份 PPTX。打开 5 月 20 日两份下午稿即可看到论坛覆盖规则的效果：Forum A 使用自己的首页并跳过两场茶歇；Forum B 使用公共首页，14:00 和 15:00 的茶歇各占一节。[示例目录树](#示例目录)
 
 ## 开发验证
 

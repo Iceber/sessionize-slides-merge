@@ -6,18 +6,22 @@ Build playback-ready PowerPoint decks from a Sessionize or local schedule, speak
 
 ### Quick start
 
-To install the Agent Skill, copy the entire [skill directory](skills/sessionize-slides-merge/) to your agent’s skills directory. To use the CLI, run the following from the repository root with Python 3.11+ and uv. The first run installs the script dependencies. The bundled example runs offline once those dependencies are available.
+Copy the entire [skill directory](skills/sessionize-slides-merge/) to your agent’s skills directory, then tell the agent which event workspace to use. For a new event, supply its Sessionize Sessions API URL. The agent saves it with `configure` and reuses it on later runs.
 
-```sh
-script="$PWD/skills/sessionize-slides-merge/scripts/sessionize_slides.py"
-event=$(mktemp -d)
-cp -R examples/two-forum-event/. "$event/"
-uv run "$script" --workspace "$event" download
-uv run "$script" --workspace "$event" merge
-ls -R "$event/merged"
-```
+A full run follows these three steps in order. You can also ask for a single step or specify where to start and where to stop.
 
-The example produces four decks. Open the two afternoon decks for May 20 to compare them. Forum A uses its own opening and skips both coffee breaks. Forum B uses the shared opening and includes separate sections for the 14:00 and 15:00 breaks. [Example workspace](#example-workspace)
+| Step | What it does | When you can start here |
+|---|---|---|
+| 1. Sync the schedule (`fetch`) | Update the workspace’s `sessions.json` from Sessionize. | You have supplied or saved the event API URL. |
+| 2. Collect slides (`download`) | Download remote decks, check local files, and create placeholders for missing submissions. | The workspace contains the `sessions.json` you want to use. |
+| 3. Build playback decks (`merge`) | Assemble and verify one PPTX per date, forum, and half-day. | You have the schedule. Local decks are readable, and remote decks have been downloaded with matching cache records. |
+
+**Example requests**
+
+- “Just sync the latest schedule. Stop once `sessions.json` is updated.” → Run `fetch` only.
+- “Collect slides for the existing schedule and stop after listing the missing submissions.” → Run `download` only.
+- “Use the existing schedule. Start with slide downloads and continue through building the playback decks.” → Run `download`, then `merge`.
+- “The decks are already here. I replaced the shared opening slide. Please merge again.” → Run `merge` only. It checks each group and rebuilds the affected decks.
 
 ### Prepare your own event
 
@@ -110,6 +114,21 @@ uv run "$script" --workspace "$event" merge
 ```
 
 For local schedules, start at `download` or `merge`. Both commands accept repeatable `--skip-room "Forum A"`. Use `merge --split-at 13:00` to change the default half-day boundary, or `merge --all` to force verification.
+
+### Run the two-forum example
+
+Run the following from the repository root with Python 3.11+ and uv. The first run installs the dependencies. The example includes its own schedule and slides and can run offline once those dependencies are available.
+
+```sh
+script="$PWD/skills/sessionize-slides-merge/scripts/sessionize_slides.py"
+event=$(mktemp -d)
+cp -R examples/two-forum-event/. "$event/"
+uv run "$script" --workspace "$event" download
+uv run "$script" --workspace "$event" merge
+ls -R "$event/merged"
+```
+
+The example produces four decks. Open the two afternoon decks for May 20 to compare them. Forum A uses its own opening and skips both coffee breaks. Forum B uses the shared opening and includes separate sections for the 14:00 and 15:00 breaks. [Example workspace](#example-workspace)
 
 ## Development checks
 
