@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pymupdf
 from lxml import etree
-from opc_audit import FidelityError, package_inventory
+from opc_audit import PRES_PROPS_TYPE, READONLY_TAG, FidelityError, package_inventory
 from pptx import Presentation
 from pptx.opc.constants import CONTENT_TYPE as CT
 from pptx.opc.constants import RELATIONSHIP_TARGET_MODE as RTM
@@ -357,6 +357,14 @@ def compare_document_settings(dest, src):
         dest.part._element.set("autoCompressPictures", "0")
 
 
+def readonly_setting(properties):
+    return properties.find(f"{P}extLst/{P}ext/{READONLY_TAG}")
+
+
+def recommends_readonly(setting):
+    return setting.get("val").strip() in ("1", "true")
+
+
 def merge_presentation_properties(dest, src, importer):
     source = next((rel.target_part for rel in src.part.rels.values() if rel.reltype == RT.PRES_PROPS), None)
     if source is None:
@@ -410,17 +418,37 @@ def merge_presentation_properties(dest, src, importer):
         colors, source_colors = base.find(P + "clrMru"), incoming.find(P + "clrMru")
         if source_colors is not None:
             if colors is None:
-                colors = etree.SubElement(base, P + "clrMru")
+                colors = etree.Element(P + "clrMru")
+                extensions = base.find(P + "extLst")
+                if extensions is None:
+                    base.append(colors)
+                else:
+                    extensions.addprevious(colors)
             known = {canonical(item) for item in colors}
             for item in source_colors:
                 if canonical(item) not in known:
                     colors.append(copy.deepcopy(item))
+        setting = readonly_setting(incoming)
+        if setting is not None:
+            previous = readonly_setting(base)
+            if previous is None:
+                extensions = base.find(P + "extLst")
+                if extensions is None:
+                    extensions = etree.SubElement(base, P + "extLst")
+                extensions.append(copy.deepcopy(setting.getparent()))
+            elif recommends_readonly(setting):
+                previous.set("val", "1")
         target.blob = etree.tostring(base, encoding="UTF-8", xml_declaration=True)
     importer.clones[source] = target
 
 
 def verify_presentation_properties(source_bytes, result_bytes):
     source, result = etree.fromstring(source_bytes), etree.fromstring(result_bytes)
+    setting = readonly_setting(source)
+    if setting is not None:
+        merged = readonly_setting(result)
+        if merged is None or (recommends_readonly(setting) and not recommends_readonly(merged)):
+            raise FidelityError("合并稿缺失来源 readonlyRecommended 设置")
     source_show, result_show = source.find(P + "showPr"), result.find(P + "showPr")
     if source_show is not None:
         if result_show is None or any(
@@ -1248,7 +1276,7 @@ def check_source_graph(
                     raise FidelityError(f"{label}: 二进制内容变化：{origin}")
             else:
                 before, after = etree.fromstring(data), etree.fromstring(archive.read(result))
-                if origin == "ppt/presProps.xml":
+                if ctype == PRES_PROPS_TYPE:
                     verify_presentation_properties(data, archive.read(result))
                     continue
                 if origin in ("ppt/viewProps.xml",) or origin.startswith("ppt/printerSettings/"):

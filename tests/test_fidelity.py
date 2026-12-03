@@ -336,6 +336,51 @@ class FidelityTests(unittest.TestCase):
         with self.assertRaisesRegex(slides.FidelityError, "useTimings"):
             slides.merge_presentation_properties(dest, attach_conflict, slides.PartImporter(dest, set()))
 
+    def test_readonly_recommended_publication(self):
+        def source(label, value):
+            deck = presentation(label)
+            if value is not None:
+                props = deck.part.part_related_by(slides.RT.PRES_PROPS)
+                root = etree.fromstring(props.blob)
+                extensions = root.find(slides.P + "extLst")
+                if extensions is None:
+                    extensions = etree.SubElement(root, slides.P + "extLst")
+                ext = etree.SubElement(
+                    extensions, slides.P + "ext", uri="{1BD7E111-0CB8-44D6-8891-C1BB2F81B7CC}"
+                )
+                tag = "{http://schemas.microsoft.com/office/powerpoint/2017/10/main}readonlyRecommended"
+                etree.SubElement(ext, tag, val=value)
+                props.blob = etree.tostring(root)
+            path = self.folder / (label + ".pptx")
+            deck.save(path)
+            return label, path
+
+        for first, second, enabled in (
+            (None, "true", True),
+            ("1", "false", True),
+            ("0", "1", True),
+            (None, "false", False),
+            (None, None, None),
+        ):
+            with self.subTest(first=first, second=second):
+                inputs = [source("a", first), source("b", second)]
+                hashes = {str(path): slides.file_sha256(path) for _, path in inputs}
+                slides.publish_room(inputs, self.out, hashes)
+                result = slides.Presentation(self.out)
+                self.assertEqual([s.shapes.title.text for s in result.slides], ["a", "b"])
+                root = etree.fromstring(result.part.part_related_by(slides.RT.PRES_PROPS).blob)
+                values = root.xpath('.//*[local-name()="readonlyRecommended"]/@val')
+                if enabled is None:
+                    self.assertEqual(values, [])
+                else:
+                    self.assertEqual(len(values), 1)
+                    self.assertEqual(values[0] in ("1", "true"), enabled)
+        prior = slides.file_sha256(self.out)
+        label, invalid = source("invalid", "maybe")
+        with self.assertRaisesRegex(slides.FidelityError, "readonlyRecommended"):
+            slides.publish_room([(label, invalid)], self.out, {str(invalid): slides.file_sha256(invalid)})
+        self.assertEqual(slides.file_sha256(self.out), prior)
+
     def test_pdf_release_and_atomic_failure(self):
         original = self.folder / "talk.pptx"
         presentation("Visible page").save(original)

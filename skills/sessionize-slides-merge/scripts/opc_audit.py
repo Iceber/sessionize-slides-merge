@@ -94,6 +94,32 @@ OFFICE_EXT_NS = "http://schemas.microsoft.com/office/"
 WPS_CHART_EXT = ("{0b15fc19-7d7d-44ad-8c2d-2c3a37ce22c3}", "https://web.wps.cn/et/2018/main", "chartProps")
 
 
+# MS-PPTX 2.2.16 (view mode) and 2.14.3.1 (required boolean val).
+READONLY_URI = "{1BD7E111-0CB8-44D6-8891-C1BB2F81B7CC}"
+READONLY_TAG = "{http://schemas.microsoft.com/office/powerpoint/2017/10/main}readonlyRecommended"
+PML = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
+PRES_PROPS_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presProps+xml"
+
+
+def validate_readonly_extension(ext, root, content_type):
+    parent = ext.getparent()
+    return (
+        content_type == PRES_PROPS_TYPE
+        and root.tag == PML + "presentationPr"
+        and parent.getparent() is root
+        and parent.tag == PML + "extLst"
+        and ext.tag == PML + "ext"
+        and len(ext) == 1
+        and not (ext.text or "").strip()
+        and ext[0].tag == READONLY_TAG
+        and len(ext[0]) == 0
+        and not (ext[0].text or "").strip()
+        and not (ext[0].tail or "").strip()
+        and set(ext[0].attrib) == {"val"}
+        and ext[0].get("val").strip() in ("1", "0", "true", "false")
+    )
+
+
 def package_inventory(path):
     with ZipFile(path) as archive:
         names = [item.filename for item in archive.infolist() if not item.is_dir()]
@@ -139,7 +165,13 @@ def package_inventory(path):
             parts[name] = content_type, hashlib.sha256(data).hexdigest()
             if content_type.endswith(("+xml", "/xml")):
                 root = etree.fromstring(data)
+                seen_readonly = False
                 for ext in root.iterfind(".//{*}ext[@uri]"):
+                    if ext.get("uri").upper() == READONLY_URI:
+                        if seen_readonly or not validate_readonly_extension(ext, root, content_type):
+                            raise FidelityError(f"{path}: 非法或重复的 readonlyRecommended 扩展：{name}")
+                        seen_readonly = True
+                        continue
                     for child in ext:
                         tag = etree.QName(child)
                         known_office = tag.localname in EXTENSIONS and (tag.namespace or "").startswith(
