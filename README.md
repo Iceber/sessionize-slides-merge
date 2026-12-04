@@ -45,7 +45,7 @@ For example, the KCD endpoint used with this workflow is [https://sessionize.com
 
 The answer is the downloadable deck URL. If the event form contains several file upload questions, ask which one contains the presentation. The workflow stores the selected answer in `sessions.json`, then downloads submitted files into the event workspace. Missing submissions get an English `[MISSING-SLIDES]` marker. For an event that already has a local `sessions.json`, read its talk sources from that file. Local sources can be workspace-relative paths, remote URLs, or `null` for a missing deck. Mark interludes with `"kind": "service"`, and use `"room": null` for services shared by forums that day. [Complete example schedule](examples/two-forum-event/sessions.json)
 
-The saved endpoint is stored in `.sessionize-slides/config.json`. Schedule data lives in `sessions.json`, downloaded files are organized under each forum and date, and verified outputs appear under `merged/<date>/`. The [Agent Skill workflow reference](skills/sessionize-slides-merge/references/workflow.md) documents retries, skipped forums, retained files, and completion reporting.
+The saved endpoint is stored in `.sessionize-slides/config.json`. Schedule data lives in `sessions.json`. For a single-day event, downloads and missing-slide placeholders go directly in `<forum>/` and playback decks in `merged/`. Multi-day events use `<forum>/<date>/` and `merged/<date>/`. The [Agent Skill workflow reference](skills/sessionize-slides-merge/references/workflow.md) documents retries, skipped forums, retained files, and completion reporting.
 
 ### How a deck is assembled
 
@@ -67,7 +67,7 @@ For every PM deck, either `结束.pptx` or `Closing.pptx` in the workspace root 
 
 - For an unsubmitted deck, `download` creates `HHMM-[MISSING-SLIDES] title.txt`. The merge reports and skips that talk. A missing, damaged, or unverifiable *submitted* deck blocks publication for its forum and half-day. The previous output stays in place and other groups continue.
 - After editing the schedule, replacing an asset, or adding a suppression file, rerun `merge`. It reports `[unchanged]` when the verification policy, section sequence, source paths, and input/output hashes still match. Force verification with `merge --all`. Both `download` and `merge` accept repeatable `--skip-room "Forum A"` options.
-- Published decks are under `merged/<date>/`. Verification receipts live in `.sessionize-slides/verified/`. Use the review page numbers printed by the CLI to check fonts, charts, animations, and media on the playback device.
+- Published decks are under `merged/`. Verification receipts live in `.sessionize-slides/verified/`. Use the review page numbers printed by the CLI to check fonts, charts, animations, and media on the playback device.
 
 <a id="example-workspace"></a>
 

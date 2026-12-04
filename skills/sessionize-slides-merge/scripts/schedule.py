@@ -31,22 +31,20 @@ class Session:
     def remote(self):
         return self.source and urlsplit(self.source).scheme in ("http", "https")
 
-    @property
-    def directory(self):
-        return Path(safe_name(self.room)) / self.start.date().isoformat()
+    def directory(self, dated):
+        room = Path(safe_name(self.room))
+        return room / self.start.date().isoformat() if dated else room
 
     @property
     def basename(self):
         return f"{self.start:%H%M}-{safe_name(self.title)}"
 
-    @property
-    def download_path(self):
+    def download_path(self, dated):
         suffix = Path(urlsplit(self.source).path).suffix.lower() or ".pptx"
-        return self.directory / (self.basename + suffix)
+        return self.directory(dated) / (self.basename + suffix)
 
-    @property
-    def placeholder(self):
-        return self.directory / f"{self.start:%H%M}-[MISSING-SLIDES] {safe_name(self.title)}.txt"
+    def placeholder(self, dated):
+        return self.directory(dated) / f"{self.start:%H%M}-[MISSING-SLIDES] {safe_name(self.title)}.txt"
 
 
 def sessionize_rows(groups, question=None):
@@ -128,7 +126,7 @@ def read_schedule(rows, zone=None):
         ids.add((room, ident))
         item = Session(ident, title, room, start, end, kind, period, row.get("source") or None)
         if kind == "talk":
-            key = (item.directory / item.basename).as_posix().casefold()
+            key = (item.directory(dated=True) / item.basename).as_posix().casefold()
             if key in destinations:
                 raise ValueError(f"Conflicting talk filenames: {key}")
             destinations.add(key)
@@ -150,6 +148,10 @@ def interlude_names(title):
 
 def half_day(item, split_at):
     return item.period or ("AM" if item.start.time() < split_at else "PM")
+
+
+def spans_multiple_days(sessions):
+    return len({item.start.date() for item in sessions}) > 1
 
 
 def groups(sessions, split_at):

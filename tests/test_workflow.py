@@ -77,6 +77,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.sections("Forum A-PM.pptx"), ["13:30 Workshop"])
 
     def test_legacy_markers_and_explicit_period(self):
+        self.output = self.event / "merged"
         self.schedule.write_text(
             json.dumps(
                 [{"会场": "Hall", "时间": "2026-05-20 12:15-12:45", "议题名称": "Talk", "PPT下载链接": None}]
@@ -91,7 +92,7 @@ class WorkflowTests(unittest.TestCase):
         self.cli("download")
         self.assertFalse(legacy.exists())
         self.assertTrue(user_file.is_file())
-        marker = room / "2026-05-20/1215-[MISSING-SLIDES] Talk.txt"
+        marker = room / "1215-[MISSING-SLIDES] Talk.txt"
         self.assertTrue(marker.is_file())
         row = {
             "room": "Hall",
@@ -112,6 +113,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue((self.output / "Hall-AM.pptx").is_file())
 
     def test_fetch_download_cache_and_retry(self):
+        self.output = self.event / "merged"
         upstream = self.event.parent / "upstream"
         upstream.mkdir()
         server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(QuietHandler, directory=upstream))
@@ -154,13 +156,27 @@ class WorkflowTests(unittest.TestCase):
         self.cli("merge")
         self.assertIn("09:30 Coffee Break", self.sections("Hall-AM.pptx"))
         attachment.unlink()
-        self.assertIn("[cached]", self.cli("download"))
+        self.assertIn("(cached)", self.cli("download"))
+        # A workspace created by the previous version can be rebuilt offline.
+        flat = Path("Hall/0900-Talk.pptx")
+        dated = flat.parent / "2026-05-20" / flat.name
+        (self.event / dated.parent).mkdir()
+        (self.event / flat).rename(self.event / dated)
+        manifest = self.event / ".sessionize-slides/downloads.json"
+        records = json.loads(manifest.read_text())
+        records[str(dated)] = records.pop(str(flat))
+        manifest.write_text(json.dumps(records))
+        self.cli("merge")
+        self.cli("download")
+        self.assertEqual((self.event / flat).read_bytes(), (self.event / dated).read_bytes())
+        self.cli("merge")
+        self.assertIn("[unchanged]", self.cli("merge"))
         rows[0]["source"] = url + "/v2/talk.pptx"
         self.schedule.write_text(json.dumps(rows))
         self.cli("download", ok=False)
         self.cli("merge", ok=False)
         self.assertEqual(
-            (self.event / "Hall/2026-05-20/0900-Talk.pptx").read_bytes(),
+            (self.event / "Hall/0900-Talk.pptx").read_bytes(),
             (self.event / "materials/Welcome.pptx").read_bytes(),
         )
         (upstream / "v2").mkdir()

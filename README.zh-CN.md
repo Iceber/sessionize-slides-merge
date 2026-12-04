@@ -45,7 +45,7 @@ https://sessionize.com/api/v2/<EVENT_ID>/view/Sessions
 
 `answer` 是讲稿的下载地址。如果活动表单有多个文件上传问题，先确认哪个问题对应演讲稿。工作流会把选中的地址写入 `sessions.json`，并把已提交的文件下载到活动目录。未提交项会生成英文 `[MISSING-SLIDES]` 标记。如果已有本地 `sessions.json`，则从中读取讲题来源。讲稿来源可以是相对活动目录的文件路径、远程 URL，或表示缺稿的 `null`。串场项使用 `"kind": "service"`，当天所有论坛共用的串场将 `"room": null`。可参考[完整示例日程](examples/two-forum-event/sessions.json)。
 
-API 地址保存在 `.sessionize-slides/config.json`，日程保存在 `sessions.json`，下载稿件按论坛和日期整理，验收通过的放映稿写入 `merged/<日期>/`。[Skill 工作流参考](skills/sessionize-slides-merge/references/workflow.md)详细说明重试、跳过论坛、保留旧文件和完成汇报。
+API 地址保存在 `.sessionize-slides/config.json`，日程保存在 `sessions.json`，单日活动的下载稿件和缺稿占位直接放在 `<论坛>/`，放映稿直接写入 `merged/`。多日活动分别使用 `<论坛>/<日期>/` 和 `merged/<日期>/`。[Skill 工作流参考](skills/sessionize-slides-merge/references/workflow.md)详细说明重试、跳过论坛、保留旧文件和完成汇报。
 
 ### 一份放映稿如何合并
 
@@ -66,7 +66,7 @@ API 地址保存在 `.sessionize-slides/config.json`，日程保存在 `sessions
 
 - 讲者尚未交稿时，`download` 生成 `HHMM-[MISSING-SLIDES] 标题.txt`，合并时报告并略过该议题。已指定的讲稿找不到、已损坏或无法通过验收时，该场发布失败，旧稿保留，其它场次继续处理。
 - 更换素材、修改日程或新增空文件后，重新运行 `merge`。节序、源路径、输入和输出哈希以及验收策略均匹配时，日志显示 `[unchanged]`。用 `merge --all` 强制重新验收；`download` 和 `merge` 均支持重复指定 `--skip-room "Forum A"`。
-- 正式稿位于 `merged/<日期>/`。验收记录保存在 `.sessionize-slides/verified/`。在现场播放设备上按日志中的复核页码检查字体、图表、动画和媒体。[合并验收说明](skills/sessionize-slides-merge/references/merge-verification.md)
+- 正式稿位于 `merged/` 下。验收记录保存在 `.sessionize-slides/verified/`。在现场播放设备上按日志中的复核页码检查字体、图表、动画和媒体。[合并验收说明](skills/sessionize-slides-merge/references/merge-verification.md)
 
 <a id="example-workspace"></a>
 

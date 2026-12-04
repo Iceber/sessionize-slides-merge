@@ -32,6 +32,7 @@ from schedule import (
     read_schedule,
     safe_name,
     sessionize_rows,
+    spans_multiple_days,
 )
 
 SCHEDULE = Path("sessions.json")
@@ -116,31 +117,35 @@ def download_records():
     return {}
 
 
-def cached_path(item, records):
-    """A legacy flat file is reusable only with its original URL and digest."""
-    dest = item.download_path
-    legacy = dest.parent.parent / dest.name
-    for path in (dest, legacy):
+def cached_path(item, records, dated):
+    """Check the current layout first, then the alternate layout for this session."""
+    for path in (item.download_path(dated), item.download_path(not dated)):
         record = records.get(str(path), {})
         if record.get("url") == item.source and path.is_file() and file_sha256(path) == record["sha256"]:
             return path
     return None
 
 
-def retrieve(item, records):
-    existing = cached_path(item, records)
-    if existing:
+def retrieve(item, records, dated):
+    dest = item.download_path(dated)
+    existing = cached_path(item, records, dated)
+    if existing == dest:
         print(f"[unchanged] {existing} (cached)")
         return existing
-    dest = item.download_path
     previous = records.get(str(dest))
     with atomic_output(dest) as temp:
-        with request(item.source) as response, temp.open("wb") as file:
-            shutil.copyfileobj(response, file)
-            length = response.headers.get("Content-Length")
-        if not temp.stat().st_size or (length and temp.stat().st_size != int(length)):
-            raise OSError(f"Incomplete download: {dest}")
-        digest = file_sha256(temp)
+        if existing is not None:
+            shutil.copyfile(existing, temp)
+            digest = file_sha256(temp)
+            if digest != records[str(existing)]["sha256"]:
+                raise OSError(f"Cached file changed while copying: {existing}")
+        else:
+            with request(item.source) as response, temp.open("wb") as file:
+                shutil.copyfileobj(response, file)
+                length = response.headers.get("Content-Length")
+            if not temp.stat().st_size or (length and temp.stat().st_size != int(length)):
+                raise OSError(f"Incomplete download: {dest}")
+            digest = file_sha256(temp)
     status = "new" if previous is None else "unchanged" if previous["sha256"] == digest else "updated"
     records[str(dest)] = {"url": item.source, "sha256": digest}
     write_json(CACHE / "downloads.json", records)
@@ -153,7 +158,8 @@ def clean_placeholders(skipped, expected):
     candidates = list(root.glob("*/*-【缺PPT】*.txt"))
     candidates.extend(
         path
-        for path in root.glob("*/????-??-??/*-*.txt")
+        for pattern in ("*/*-*.txt", "*/????-??-??/*-*.txt")
+        for path in root.glob(pattern)
         if re.fullmatch(r"\d{4}-\[MISSING-SLIDES\] .+\.txt", path.name)
     )
     for path in candidates:
@@ -171,12 +177,14 @@ def download(args):
     expected = set()
     failures = []
     skipped = {safe_name(room) for room in args.skip_room}
-    for item in read_schedule(read_json(SCHEDULE), args.timezone):
+    sessions = read_schedule(read_json(SCHEDULE), args.timezone)
+    dated = spans_multiple_days(sessions)
+    for item in sessions:
         if item.kind != "talk" or item.room in args.skip_room:
             continue
         try:
             if not item.source:
-                path = item.placeholder
+                path = item.placeholder(dated)
                 content = f"Slides not submitted\n{item.room} | {item.start} | {item.title}\n"
                 if not path.exists():
                     with atomic_output(path) as temp:
@@ -184,7 +192,7 @@ def download(args):
                 expected.add(path)
                 print(f"[missing slides] {path}")
             elif item.remote:
-                expected.add(retrieve(item, records))
+                expected.add(retrieve(item, records, dated))
             else:
                 path = Path(item.source)
                 if not path.is_file():
@@ -226,7 +234,7 @@ def interlude(room, aliases):
     return None
 
 
-def plan(room, period, entries, records):
+def plan(room, period, entries, records, dated):
     inputs, interludes = [], set()
 
     def add_interlude(aliases, label):
@@ -245,9 +253,9 @@ def plan(room, period, entries, records):
                 continue
             add_interlude(aliases, label)
         elif item.source:
-            path = cached_path(item, records) if item.remote else Path(item.source)
+            path = cached_path(item, records, dated) if item.remote else Path(item.source)
             if path is None:
-                raise ValueError(f"{label}: run download for {item.download_path}")
+                raise ValueError(f"{label}: run download for {item.download_path(dated)}")
             inputs.append((label, path))
         else:
             print(f"[missing slides] {room} | {label}")
@@ -259,16 +267,19 @@ def merge(args):
     records = download_records()
     failures = []
     sessions = read_schedule(read_json(SCHEDULE), args.timezone)
+    dated = spans_multiple_days(sessions)
     scheduled = set()
     for day, room, period, entries in groups(sessions, args.split_at):
-        name = Path(day.isoformat()) / f"{safe_name(room)}-{period}.pptx"
+        name = Path(f"{safe_name(room)}-{period}.pptx")
+        if dated:
+            name = Path(day.isoformat()) / name
         scheduled.add(name)
         if room in args.skip_room:
             continue
         output = Path("merged") / name
         receipt = CACHE / "verified" / name.with_suffix(".json")
         try:
-            inputs, interludes = plan(room, period, entries, records)
+            inputs, interludes = plan(room, period, entries, records, dated)
             if any(path.resolve() == output.resolve() for _, path in inputs):
                 raise ValueError(f"An input refers to its own output: {output}")
             hashes = {str(path): file_sha256(path) for path in {path for _, path in inputs}}
@@ -282,7 +293,7 @@ def merge(args):
             failures.append(f"{name}: {error}")
     verified_dir = CACHE / "verified"
     skipped = {safe_name(room) for room in args.skip_room}
-    for receipt in sorted(verified_dir.glob("*/*.json")):
+    for receipt in sorted(verified_dir.rglob("*.json")):
         name = receipt.relative_to(verified_dir).with_suffix(".pptx")
         output = Path("merged") / name
         if name not in scheduled and name.stem.rsplit("-", 1)[0] not in skipped and output.is_file():
